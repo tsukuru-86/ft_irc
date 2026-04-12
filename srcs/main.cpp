@@ -11,8 +11,11 @@ static volatile sig_atomic_t g_running = 1;
 static void sigHandler(int /*sig*/)
 {
     g_running = 0;
-    std::cout << "\nInterrupt received. Shutting down..." << std::endl;
-    std::exit(0); // Server デストラクタで後片付け
+}
+
+bool Server::isRunning()
+{
+    return g_running != 0;
 }
 
 int main(int argc, char* argv[])

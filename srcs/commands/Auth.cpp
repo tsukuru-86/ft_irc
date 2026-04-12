@@ -1,5 +1,7 @@
 #include "Server.hpp"
 #include "IrcNumerics.hpp"
+#include <set>
+#include <map>
 
 // ============================================================
 // PASS <password>
@@ -63,11 +65,33 @@ void Server::_cmdNick(Client* client, const Message& msg)
 
     if (client->isRegistered())
     {
-        // 登録済み: ニック変更を自分に通知
-        // Phase 4 でチャンネルメンバーへのブロードキャストを追加
+        // 登録済み: ニック変更を全チャンネルメンバー + 自分に通知
         std::string oldPrefix = client->getPrefix();
         client->setNick(nick);
-        _sendToClient(client->getFd(), ":" + oldPrefix + " NICK :" + nick);
+        std::string nickMsg = ":" + oldPrefix + " NICK :" + nick;
+
+        // 通知済みクライアントを記録（重複送信防止）
+        std::set<int> notified;
+        notified.insert(client->getFd());
+        _sendToClient(client->getFd(), nickMsg);
+
+        for (std::map<std::string, Channel*>::iterator it = _channels.begin();
+             it != _channels.end(); ++it)
+        {
+            if (it->second->isMember(client))
+            {
+                const std::set<Client*>& members = it->second->getMembers();
+                for (std::set<Client*>::const_iterator m = members.begin();
+                     m != members.end(); ++m)
+                {
+                    if (notified.find((*m)->getFd()) == notified.end())
+                    {
+                        _sendToClient((*m)->getFd(), nickMsg);
+                        notified.insert((*m)->getFd());
+                    }
+                }
+            }
+        }
     }
     else
     {

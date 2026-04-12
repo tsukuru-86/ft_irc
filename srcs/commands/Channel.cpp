@@ -297,7 +297,8 @@ void Server::_cmdInvite(Client* client, const Message& msg)
         _sendNumeric(client, ERR_NOTONCHANNEL, chanName + " :You're not on that channel");
         return;
     }
-    if (!channel->isOperator(client))
+    // +i モード時はオペレーターのみ招待可能
+    if (channel->isModeSet('i') && !channel->isOperator(client))
     {
         _sendNumeric(client, ERR_CHANOPRIVSNEEDED, chanName + " :You're not channel operator");
         return;

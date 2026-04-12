@@ -3,6 +3,7 @@
 
 #include <iostream>
 #include <cctype>
+#include <set>
 #include <stdexcept>
 #include <cstring>
 #include <cerrno>
@@ -98,15 +99,17 @@ void Server::_setupSocket()
 
 void Server::run()
 {
-    while (true)
+    while (isRunning())
     {
-        int ret = poll(&_pollfds[0], static_cast<nfds_t>(_pollfds.size()), -1);
+        int ret = poll(&_pollfds[0], static_cast<nfds_t>(_pollfds.size()), 1000);
         if (ret < 0)
         {
             if (errno == EINTR)
                 continue;
             throw std::runtime_error(std::string("poll: ") + strerror(errno));
         }
+        if (ret == 0)
+            continue;
 
         // 新規接続チェック（_pollfds[0] = サーバー fd）
         if (_pollfds[0].revents & POLLIN)
@@ -235,7 +238,7 @@ void Server::_handleClient(int fd)
 // クライアントの切断処理
 // ============================================================
 
-void Server::_disconnectClient(int fd)
+void Server::_disconnectClient(int fd, const std::string& quitReason)
 {
     std::cout << "[-] Client disconnected: fd=" << fd << std::endl;
 
@@ -243,24 +246,42 @@ void Server::_disconnectClient(int fd)
     if (_clients.count(fd))
         leaving = _clients[fd];
 
-    // 参加中チャンネルから外し、空チャンネルは削除
+    // 参加中チャンネルメンバーに QUIT を通知し、チャンネルから外す
     if (leaving)
     {
+        std::string quitMsg = ":" + leaving->getPrefix() + " QUIT :" + quitReason;
+
+        // 通知済みクライアントを記録（重複送信防止）
+        std::set<int> notified;
+        notified.insert(fd);
+
         for (std::map<std::string, Channel*>::iterator it = _channels.begin();
              it != _channels.end();)
         {
             Channel* channel = it->second;
             if (channel->isMember(leaving))
             {
+                // QUIT メッセージをチャンネルメンバーに送信
+                const std::set<Client*>& members = channel->getMembers();
+                for (std::set<Client*>::const_iterator m = members.begin();
+                     m != members.end(); ++m)
+                {
+                    if (notified.find((*m)->getFd()) == notified.end())
+                    {
+                        _sendToClient((*m)->getFd(), quitMsg);
+                        notified.insert((*m)->getFd());
+                    }
+                }
+
                 channel->removeMember(leaving);
 
                 if (channel->memberCount() > 0)
                 {
                     // オペレーター不在なら先頭メンバーを昇格
                     bool hasOperator = false;
-                    const std::set<Client*>& members = channel->getMembers();
-                    for (std::set<Client*>::const_iterator m = members.begin();
-                         m != members.end(); ++m)
+                    const std::set<Client*>& remainingMembers = channel->getMembers();
+                    for (std::set<Client*>::const_iterator m = remainingMembers.begin();
+                         m != remainingMembers.end(); ++m)
                     {
                         if (channel->isOperator(*m))
                         {
@@ -269,7 +290,7 @@ void Server::_disconnectClient(int fd)
                         }
                     }
                     if (!hasOperator)
-                        channel->addOperator(*members.begin());
+                        channel->addOperator(*remainingMembers.begin());
 
                     ++it;
                 }

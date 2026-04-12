@@ -29,6 +29,6 @@ void Server::_cmdQuit(Client* client, const Message& msg)
 
     _sendToClient(fd, "ERROR :Closing Link: " + client->getHostname() +
                        " (" + reason + ")");
-    _disconnectClient(fd);
+    _disconnectClient(fd, reason);
     // ※ client ポインタはここ以降無効
 }

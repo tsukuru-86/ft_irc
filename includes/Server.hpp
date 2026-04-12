@@ -18,6 +18,7 @@ public:
     ~Server();
 
     void run();
+    static bool isRunning();
 
     // commands/*.cpp から参照するため public
     void     _sendToClient(int fd, const std::string& msg);
@@ -41,7 +42,7 @@ private:
     void _setupSocket();
     void _acceptClient();
     void _handleClient(int fd);
-    void _disconnectClient(int fd);
+    void _disconnectClient(int fd, const std::string& quitReason = "Client Quit");
     void _flushClientSend(int fd);
     void _setPollout(int fd, bool enabled);
 
